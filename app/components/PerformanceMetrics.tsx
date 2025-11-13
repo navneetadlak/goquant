@@ -1,13 +1,10 @@
-// app/components/PerformanceMetrics.tsx
-'use client';
-
-import { LatencyData } from '../../types';
-
+// app/components/PerformanceMetrics.tsx - Updated props
 interface PerformanceMetricsProps {
   latencyData: LatencyData[];
+  exchanges: ExchangeServer[];
 }
 
-export default function PerformanceMetrics({ latencyData }: PerformanceMetricsProps) {
+export default function PerformanceMetrics({ latencyData, exchanges }: PerformanceMetricsProps) {
   const getOverallStatus = () => {
     const criticalConnections = latencyData.filter(data => data.latency > 100).length;
     if (criticalConnections > 0) return 'critical';
@@ -21,6 +18,12 @@ export default function PerformanceMetrics({ latencyData }: PerformanceMetricsPr
     warning: 'text-yellow-400',
     critical: 'text-red-400'
   };
+
+  const avgLatency = latencyData.length > 0 
+    ? latencyData.reduce((sum, data) => sum + data.latency, 0) / latencyData.length 
+    : 0;
+
+  const onlineExchanges = exchanges.filter(ex => ex.status === 'online').length;
 
   return (
     <div className="p-4 border-t border-gray-700">
@@ -38,6 +41,13 @@ export default function PerformanceMetrics({ latencyData }: PerformanceMetricsPr
         
         <div>
           <div className="flex justify-between text-sm">
+            <span>Online Exchanges</span>
+            <span>{onlineExchanges} / {exchanges.length}</span>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex justify-between text-sm">
             <span>Active Connections</span>
             <span>{latencyData.length}</span>
           </div>
@@ -46,12 +56,7 @@ export default function PerformanceMetrics({ latencyData }: PerformanceMetricsPr
         <div>
           <div className="flex justify-between text-sm">
             <span>Avg Latency</span>
-            <span>
-              {latencyData.length > 0
-                ? (latencyData.reduce((sum, data) => sum + data.latency, 0) / latencyData.length).toFixed(1) + 'ms'
-                : '0ms'
-              }
-            </span>
+            <span>{avgLatency.toFixed(1)}ms</span>
           </div>
         </div>
       </div>

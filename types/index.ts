@@ -7,6 +7,8 @@ export interface ExchangeServer {
   cloudProvider: 'aws' | 'gcp' | 'azure';
   region: string;
   status: 'online' | 'offline';
+  trustScore?: number;
+  volume24h?: number;
 }
 
 export interface LatencyData {
@@ -32,4 +34,9 @@ export interface HistoricalLatency {
   latency: number;
   from: string;
   to: string;
+}
+
+export interface WebSocketMessage {
+  type: 'latency_update' | 'status_update' | 'error';
+  data: any;
 }
