@@ -1,26 +1,7 @@
-// lib/hooks/useLatencyData.ts
+// lib/hooks/useLatencyData.ts - UPDATED
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { ExchangeServer, LatencyData, HistoricalLatency } from '../types';
+import { ExchangeServer, LatencyData, HistoricalLatency } from '../../types';
 import { apiService } from '../services/apiService';
-
-// Safe console for both server and client
-const safeConsole = {
-  error: (...args: any[]) => {
-    if (typeof console !== 'undefined' && console.error) {
-      console.error(...args);
-    }
-  },
-  warn: (...args: any[]) => {
-    if (typeof console !== 'undefined' && console.warn) {
-      console.warn(...args);
-    }
-  },
-  log: (...args: any[]) => {
-    if (typeof console !== 'undefined' && console.log) {
-      console.log(...args);
-    }
-  }
-};
 
 export function useLatencyData() {
   const [exchanges, setExchanges] = useState<ExchangeServer[]>([]);
@@ -29,149 +10,123 @@ export function useLatencyData() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
 
-  const fetchExchanges = useCallback(async () => {
-    try {
-      setError(null);
-      const exchangeData = await apiService.fetchExchangeData();
-      setExchanges(exchangeData);
-      return exchangeData;
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load exchange data';
-      setError(errorMessage);
-      safeConsole.error('Error fetching exchanges:', err);
-      return [];
+  // Refs to prevent unnecessary re-renders and track intervals
+  const exchangeFetchRef = useRef<NodeJS.Timeout | undefined>(undefined);
+  const latencyFetchRef = useRef<NodeJS.Timeout | undefined>(undefined);
+  const isMountedRef = useRef(true);
+
+  // Debounced fetch functions
+  const refetchExchanges = useCallback(async () => {
+    if (exchangeFetchRef.current) {
+      clearTimeout(exchangeFetchRef.current);
     }
+
+    exchangeFetchRef.current = setTimeout(async () => {
+      try {
+        const data = await apiService.fetchExchangeData();
+        if (isMountedRef.current) {
+          setExchanges(data);
+          setError(null);
+        }
+      } catch (err) {
+        if (isMountedRef.current) {
+          setError('Failed to fetch exchanges');
+          console.error('Exchange fetch error:', err);
+        }
+      }
+    }, 1000); // Debounce by 1 second
   }, []);
 
-  const fetchLatency = useCallback(async (exchangeList?: ExchangeServer[]) => {
-    const targetExchanges = exchangeList || exchanges;
-    if (targetExchanges.length === 0) return;
-
-    try {
-      setError(null);
-      const targets = targetExchanges.slice(0, 10).map(ex => ex.id); // Limit to 10 for performance
-      const latencyResults = await apiService.fetchLatencyData(targets);
-      setLatencyData(latencyResults);
-      setLastUpdate(new Date());
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load latency data';
-      setError(errorMessage);
-      safeConsole.error('Error fetching latency:', err);
+  const refetchLatency = useCallback(async () => {
+    if (latencyFetchRef.current) {
+      clearTimeout(latencyFetchRef.current);
     }
+
+    latencyFetchRef.current = setTimeout(async () => {
+      try {
+        const targets = exchanges.map(ex => ex.id);
+        if (targets.length === 0) return;
+
+        const data = await apiService.fetchLatencyData(targets);
+        if (isMountedRef.current) {
+          setLatencyData(data);
+          setLastUpdate(new Date());
+          setError(null);
+        }
+      } catch (err) {
+        if (isMountedRef.current) {
+          setError('Failed to fetch latency data');
+          console.error('Latency fetch error:', err);
+        }
+      }
+    }, 2000); // Debounce by 2 seconds
   }, [exchanges]);
 
   const fetchHistorical = useCallback(async (from: string, to: string, timeframe: string) => {
     try {
-      setError(null);
-      const historical = await apiService.fetchHistoricalData(from, to, timeframe as any);
-      setHistoricalData(historical);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load historical data';
-      setError(errorMessage);
-      safeConsole.error('Error fetching historical data:', err);
-    }
-  }, []);
-
-  // Cleanup function
-  const cleanup = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    if (cleanupRef.current) {
-      cleanupRef.current();
-      cleanupRef.current = null;
-    }
-  }, []);
-
-  // Initial data load
-  useEffect(() => {
-    let mounted = true;
-
-    const initializeData = async () => {
-      setIsLoading(true);
-      const exchangeData = await fetchExchanges();
-      
-      if (mounted && exchangeData.length > 0) {
-        await fetchLatency(exchangeData);
+      const data = await apiService.fetchHistoricalData(from, to, timeframe as any);
+      if (isMountedRef.current) {
+        setHistoricalData(data);
       }
-      
-      if (mounted) {
-        setIsLoading(false);
+    } catch (err) {
+      console.error('Historical data fetch error:', err);
+    }
+  }, []);
+
+  // Initial data load - only once
+  useEffect(() => {
+    const loadInitialData = async () => {
+      setIsLoading(true);
+      try {
+        // Fetch exchanges first
+        const exchangeData = await apiService.fetchExchangeData();
+        if (!isMountedRef.current) return;
+        
+        setExchanges(exchangeData);
+        
+        // Then fetch latency data for those exchanges
+        const targets = exchangeData.map(ex => ex.id);
+        const latencyData = await apiService.fetchLatencyData(targets);
+        if (!isMountedRef.current) return;
+        
+        setLatencyData(latencyData);
+        setLastUpdate(new Date());
+        setError(null);
+      } catch (err) {
+        if (isMountedRef.current) {
+          setError('Failed to load initial data');
+          console.error('Initial data load error:', err);
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
       }
     };
 
-    initializeData();
+    loadInitialData();
 
     return () => {
-      mounted = false;
-      cleanup();
+      isMountedRef.current = false;
+      if (exchangeFetchRef.current) clearTimeout(exchangeFetchRef.current);
+      if (latencyFetchRef.current) clearTimeout(latencyFetchRef.current);
     };
-  }, [fetchExchanges, fetchLatency, cleanup]);
+  }, []);
 
-  // Real-time updates via WebSocket with proper cleanup
+  // Real-time updates with proper intervals
   useEffect(() => {
     if (exchanges.length === 0) return;
 
-    const handleWebSocketMessage = (data: any) => {
-      // Handle real-time latency updates
-      if (data.type === 'latency_update') {
-        setLatencyData(prev => {
-          const filtered = prev.filter(item => 
-            !(item.from === data.from && item.to === data.to)
-          );
-          return [...filtered, data];
-        });
-        setLastUpdate(new Date());
-      }
-    };
+    // Update latency data every 30 seconds instead of constantly
+    const latencyInterval = setInterval(() => {
+      refetchLatency();
+    }, 30000); // 30 seconds
 
-    const handleWebSocketError = (wsError: string) => {
-      safeConsole.error('WebSocket error:', wsError);
-      setError('Real-time connection lost. Using periodic updates.');
-      
-      // Fallback to periodic HTTP requests
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-      
-      intervalRef.current = setInterval(() => {
-        fetchLatency();
-      }, 10000);
-    };
-
-    const handleWebSocketReconnect = () => {
-      safeConsole.log('WebSocket reconnected');
-      setError(null);
-      
-      // Clear fallback interval if WebSocket reconnects
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-
-    // Set up WebSocket connection
-    cleanupRef.current = apiService.connectWebSocket(
-      handleWebSocketMessage,
-      handleWebSocketError,
-      handleWebSocketReconnect
-    );
-
-    // Cleanup on unmount or when exchanges change
     return () => {
-      cleanup();
+      clearInterval(latencyInterval);
     };
-  }, [exchanges, fetchLatency, cleanup]);
-
-  // Cleanup on component unmount
-  useEffect(() => {
-    return cleanup;
-  }, [cleanup]);
+  }, [exchanges, refetchLatency]);
 
   return {
     exchanges,
@@ -180,8 +135,8 @@ export function useLatencyData() {
     isLoading,
     error,
     lastUpdate,
-    refetchExchanges: fetchExchanges,
-    refetchLatency: fetchLatency,
-    fetchHistorical
+    refetchExchanges,
+    refetchLatency,
+    fetchHistorical,
   };
 }

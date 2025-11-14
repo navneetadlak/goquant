@@ -1,9 +1,9 @@
-// app/components/EnhancedWorldMap3D.tsx
+// app/components/EnhancedWorldMap3D.tsx - COMPLETELY REVISED
 'use client';
 
 import { useRef, useEffect, useState, useMemo } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Sphere, Text, Line } from '@react-three/drei';
+import { OrbitControls, Sphere, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { ExchangeServer, CloudRegion, LatencyData } from '../../types';
 
@@ -16,80 +16,179 @@ interface EnhancedWorldMap3DProps {
   showTopology: boolean;
 }
 
-// Helper function to convert lat/lon to 3D coordinates
+// Correct coordinate conversion for globe
 function latLonToVector3(lat: number, lon: number, radius: number): THREE.Vector3 {
   const phi = (90 - lat) * (Math.PI / 180);
   const theta = (lon + 180) * (Math.PI / 180);
 
-  return new THREE.Vector3(
-    -radius * Math.sin(phi) * Math.cos(theta),
-    radius * Math.cos(phi),
-    radius * Math.sin(phi) * Math.sin(theta)
-  );
+  const x = -(radius * Math.sin(phi) * Math.cos(theta));
+  const y = radius * Math.cos(phi);
+  const z = radius * Math.sin(phi) * Math.sin(theta);
+
+  return new THREE.Vector3(x, y, z);
 }
 
-// Helper function to get latency color
-function getLatencyColor(latency: number): string {
-  if (latency < 50) return '#10b981'; // green
-  if (latency < 100) return '#f59e0b'; // yellow
-  return '#ef4444'; // red
-}
-
+// Earth with better texture and appearance
 function Earth() {
+  const meshRef = useRef<THREE.Mesh>(null);
+  
+  // Create a more detailed earth material
   return (
-    <Sphere args={[1, 64, 64]}>
+    <Sphere ref={meshRef} args={[1, 64, 64]}>
       <meshPhongMaterial
-        color="#1e40af"
+        color="#1e3a8a"
         transparent
-        opacity={0.8}
-        wireframe={false}
-        specular={0x222222}
-        shininess={5}
+        opacity={0.95}
+        specular={0x444444}
+        shininess={10}
+        emissive="#0f172a"
+        emissiveIntensity={0.1}
       />
     </Sphere>
   );
 }
 
+// Grid lines for better orientation
+function GridLines() {
+  return (
+    <group>
+      {/* Longitude lines */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const theta = (i / 12) * Math.PI * 2;
+        const points = [];
+        for (let j = 0; j <= 32; j++) {
+          const phi = (j / 32) * Math.PI;
+          const x = Math.sin(phi) * Math.cos(theta);
+          const y = Math.cos(phi);
+          const z = Math.sin(phi) * Math.sin(theta);
+          points.push(new THREE.Vector3(x, y, z));
+        }
+        return (
+          <line key={`long-${i}`}>
+            <bufferGeometry>
+              <bufferAttribute
+                attach="attributes-position"
+                count={points.length}
+                array={new Float32Array(points.flatMap(p => [p.x, p.y, p.z]))}
+                itemSize={3}
+              />
+            </bufferGeometry>
+            <lineBasicMaterial color="#334155" transparent opacity={0.3} />
+          </line>
+        );
+      })}
+      
+      {/* Latitude lines */}
+      {[-60, -30, 0, 30, 60].map((lat, i) => {
+        const points = [];
+        for (let j = 0; j <= 64; j++) {
+          const lon = (j / 64) * Math.PI * 2;
+          const position = latLonToVector3(lat, (lon * 180 / Math.PI) - 180, 1.005);
+          points.push(position);
+        }
+        return (
+          <line key={`lat-${i}`}>
+            <bufferGeometry>
+              <bufferAttribute
+                attach="attributes-position"
+                count={points.length}
+                array={new Float32Array(points.flatMap(p => [p.x, p.y, p.z]))}
+                itemSize={3}
+              />
+            </bufferGeometry>
+            <lineBasicMaterial color="#334155" transparent opacity={0.3} />
+          </line>
+        );
+      })}
+    </group>
+  );
+}
+
+// Enhanced exchange marker with better visuals
 function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; isSelected: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
+  const groupRef = useRef<THREE.Group>(null);
+
+  const lat = exchange.coordinates[1];
+  const lon = exchange.coordinates[0];
+  const position = latLonToVector3(lat, lon, 1.02);
 
   const getColor = (provider: string) => {
     switch (provider) {
       case 'aws': return '#ff9900';
       case 'gcp': return '#4285f4';
       case 'azure': return '#0078d4';
-      default: return '#ffffff';
+      default: return '#94a3b8';
     }
   };
 
-  const lat = exchange.coordinates[1];
-  const lon = exchange.coordinates[0];
-  const position = latLonToVector3(lat, lon, 1.02);
+  const getGlowColor = (provider: string) => {
+    switch (provider) {
+      case 'aws': return '#f59e0b';
+      case 'gcp': return '#60a5fa';
+      case 'azure': return '#38bdf8';
+      default: return '#cbd5e1';
+    }
+  };
 
   useFrame((state) => {
-    if (meshRef.current && isSelected) {
-      // Pulsing animation for selected markers
-      meshRef.current.scale.x = 1 + Math.sin(state.clock.elapsedTime * 3) * 0.3;
-      meshRef.current.scale.y = 1 + Math.sin(state.clock.elapsedTime * 3) * 0.3;
-      meshRef.current.scale.z = 1 + Math.sin(state.clock.elapsedTime * 3) * 0.3;
-    } else if (meshRef.current) {
-      meshRef.current.scale.set(1, 1, 1);
+    if (meshRef.current) {
+      // Gentle floating animation
+      meshRef.current.position.y = position.y + Math.sin(state.clock.elapsedTime * 2) * 0.01;
+      
+      if (isSelected) {
+        // Enhanced pulsing for selected markers
+        const scale = 1.5 + Math.sin(state.clock.elapsedTime * 5) * 0.3;
+        meshRef.current.scale.set(scale, scale, scale);
+      } else {
+        meshRef.current.scale.set(1, 1, 1);
+      }
     }
   });
 
   return (
-    <group position={[position.x, position.y, position.z]}>
+    <group ref={groupRef} position={[position.x, position.y, position.z]}>
+      {/* Connection line to surface */}
+      <line>
+        <bufferGeometry>
+          <bufferAttribute
+            attach="attributes-position"
+            count={2}
+            array={new Float32Array([
+              0, 0, 0,
+              0, -position.y * 0.3, 0
+            ])}
+            itemSize={3}
+          />
+        </bufferGeometry>
+        <lineBasicMaterial color={getColor(exchange.cloudProvider)} transparent opacity={0.5} />
+      </line>
+
+      {/* Main marker */}
       <mesh ref={meshRef}>
-        <sphereGeometry args={[0.02, 16, 16]} />
+        <sphereGeometry args={[0.025, 16, 16]} />
         <meshBasicMaterial color={getColor(exchange.cloudProvider)} />
       </mesh>
+
+      {/* Glow effect */}
+      <mesh>
+        <sphereGeometry args={[0.035, 8, 8]} />
+        <meshBasicMaterial 
+          color={getGlowColor(exchange.cloudProvider)} 
+          transparent 
+          opacity={0.3}
+        />
+      </mesh>
+
+      {/* Label */}
       <Text
-        position={[0, 0.05, 0]}
-        fontSize={0.02}
+        position={[0.08, 0.02, 0]}
+        fontSize={0.03}
         color="white"
-        anchorX="center"
+        anchorX="left"
         anchorY="middle"
-        font="/fonts/inter-regular.woff"
+        font="/inter-regular.woff"
+        // Fallback if font doesn't load
       >
         {exchange.name}
       </Text>
@@ -97,6 +196,7 @@ function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; is
   );
 }
 
+// Enhanced latency connection with curved lines
 function LatencyConnection({
   from,
   to,
@@ -113,216 +213,68 @@ function LatencyConnection({
   const fromVec = latLonToVector3(from[1], from[0], 1.03);
   const toVec = latLonToVector3(to[1], to[0], 1.03);
 
-  // Create a curved line for better visualization
-  const curve = new THREE.QuadraticBezierCurve3(
-    fromVec,
-    new THREE.Vector3(0, 0, 0).add(fromVec).add(toVec).multiplyScalar(0.5).normalize().multiplyScalar(1.5),
-    toVec
-  );
+  // Create curved arc
+  const midPoint = new THREE.Vector3()
+    .addVectors(fromVec, toVec)
+    .normalize()
+    .multiplyScalar(1.2);
 
+  const curve = new THREE.QuadraticBezierCurve3(fromVec, midPoint, toVec);
   const points = curve.getPoints(20);
+
+  const getColor = (latency: number) => {
+    if (latency < 50) return '#10b981'; // green
+    if (latency < 100) return '#f59e0b'; // yellow
+    return '#ef4444'; // red
+  };
+
+  const getWidth = (isSelected: boolean, latency: number) => {
+    if (isSelected) return 3;
+    return Math.max(1, Math.min(3, latency / 50));
+  };
 
   useFrame((state) => {
     if (lineRef.current) {
       const material = lineRef.current.material as THREE.LineBasicMaterial;
-
+      
+      // Pulsing animation
       if (isSelected) {
-        // Enhanced pulsing for selected connections
-        material.opacity = 0.8 + Math.sin(state.clock.elapsedTime * 4) * 0.4;
-        material.linewidth = 4;
+        material.opacity = 0.8 + Math.sin(state.clock.elapsedTime * 4) * 0.3;
       } else {
-        material.opacity = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
-        material.linewidth = 2;
+        material.opacity = 0.4 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
       }
     }
   });
 
   return (
-    <Line
-      ref={lineRef}
-      points={points}
-      color={isSelected ? '#8b5cf6' : getLatencyColor(latency)} // Purple for selected
-      lineWidth={isSelected ? 4 : 2}
-      transparent
-      opacity={0.7}
-    />
-  );
-}
-
-function HeatmapOverlay({ latencyData, exchanges }: { latencyData: LatencyData[], exchanges: ExchangeServer[] }) {
-  const meshRef = useRef<THREE.Mesh>(null);
-  const [heatmapTexture, setHeatmapTexture] = useState<THREE.DataTexture | null>(null);
-
-  useEffect(() => {
-    // Create heatmap data based on latency concentrations
-    const size = 256;
-    const data = new Uint8Array(size * size * 4);
-
-    // Initialize with zeros
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = 0;     // R
-      data[i + 1] = 0; // G
-      data[i + 2] = 0; // B
-      data[i + 3] = 0; // A
-    }
-
-    // Add heat points for each exchange based on latency
-    exchanges.forEach(exchange => {
-      const exchangeLatencies = latencyData.filter(data =>
-        data.to === exchange.id
-      );
-
-      if (exchangeLatencies.length > 0) {
-        const avgLatency = exchangeLatencies.reduce((sum, data) => sum + data.latency, 0) / exchangeLatencies.length;
-
-        // Convert lat/lon to texture coordinates
-        const x = Math.floor((exchange.coordinates[0] + 180) / 360 * size);
-        const y = Math.floor((exchange.coordinates[1] + 90) / 180 * size);
-
-        // Create heat spot
-        const radius = Math.min(20, Math.max(5, avgLatency / 10));
-        const intensity = Math.min(255, Math.max(0, avgLatency * 2));
-
-        for (let dx = -radius; dx <= radius; dx++) {
-          for (let dy = -radius; dy <= radius; dy++) {
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist <= radius) {
-              const tx = x + dx;
-              const ty = y + dy;
-
-              if (tx >= 0 && tx < size && ty >= 0 && ty < size) {
-                const index = (ty * size + tx) * 4;
-                const heatValue = Math.max(0, 1 - dist / radius) * (intensity / 255);
-
-                // Red for high latency, blue for low
-                data[index] = Math.min(255, heatValue * 255); // R
-                data[index + 1] = Math.min(255, heatValue * 128); // G
-                data[index + 2] = Math.max(0, 255 - heatValue * 255); // B
-                data[index + 3] = Math.min(255, heatValue * 200); // Alpha
-              }
-            }
-          }
-        }
-      }
-    });
-
-    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-    texture.needsUpdate = true;
-    setHeatmapTexture(texture);
-  }, [latencyData, exchanges]);
-
-  return (
-    <mesh ref={meshRef} position={[0, 0, 0]}>
-      <sphereGeometry args={[1.01, 64, 64]} />
-      <meshBasicMaterial
-        map={heatmapTexture}
+    <line ref={lineRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          count={points.length}
+          array={new Float32Array(points.flatMap(p => [p.x, p.y, p.z]))}
+          itemSize={3}
+        />
+      </bufferGeometry>
+      <lineBasicMaterial
+        color={isSelected ? '#8b5cf6' : getColor(latency)}
+        linewidth={getWidth(isSelected, latency)}
         transparent
         opacity={0.6}
-        side={THREE.BackSide}
       />
-    </mesh>
+    </line>
   );
 }
 
-function NetworkTopology({ exchanges, latencyData, selectedPair }: {
-  exchanges: ExchangeServer[],
-  latencyData: LatencyData[],
-  selectedPair: { from: string; to: string } | null
-}) {
-  const groupRef = useRef<THREE.Group>(null);
-
-  // Calculate network paths using minimum spanning tree algorithm
-  const networkPaths = useMemo(() => {
-    const paths: { from: ExchangeServer; to: ExchangeServer; latency: number }[] = [];
-
-    if (exchanges.length < 2) return paths;
-
-    const visited = new Set<string>();
-    const unvisited = new Set(exchanges.map(e => e.id));
-
-    // Start with first exchange
-    visited.add(exchanges[0].id);
-    unvisited.delete(exchanges[0].id);
-
-    while (unvisited.size > 0) {
-      let minConnection: { from: string; to: string; latency: number } | null = null;
-
-      // Find minimum latency connection between visited and unvisited
-      for (const visitedId of visited) {
-        for (const unvisitedId of unvisited) {
-          const connection = latencyData.find(data =>
-            (data.from === visitedId && data.to === unvisitedId) ||
-            (data.from === unvisitedId && data.to === visitedId)
-          );
-
-          if (connection && (!minConnection || connection.latency < minConnection.latency)) {
-            minConnection = {
-              from: visitedId,
-              to: unvisitedId,
-              latency: connection.latency
-            };
-          }
-        }
-      }
-
-      if (minConnection) {
-        const fromExchange = exchanges.find(e => e.id === minConnection!.from);
-        const toExchange = exchanges.find(e => e.id === minConnection!.to);
-
-        if (fromExchange && toExchange) {
-          paths.push({
-            from: fromExchange,
-            to: toExchange,
-            latency: minConnection.latency
-          });
-
-          visited.add(minConnection.to);
-          unvisited.delete(minConnection.to);
-        }
-      } else {
-        // If no connection found, connect to nearest exchange by distance
-        break;
-      }
-    }
-
-    return paths;
-  }, [exchanges, latencyData]);
-
-  return (
-    <group ref={groupRef}>
-      {networkPaths.map((path, index) => (
-        <LatencyConnection
-          key={index}
-          from={path.from.coordinates}
-          to={path.to.coordinates}
-          latency={path.latency}
-          isSelected={
-            selectedPair?.from === path.from.id && selectedPair?.to === path.to.id ||
-            selectedPair?.from === path.to.id && selectedPair?.to === path.from.id
-          }
-        />
-      ))}
-    </group>
-  );
-}
-
-function AnimatedDataFlow({ latencyData, exchanges }: { latencyData: LatencyData[], exchanges: ExchangeServer[] }) {
-  const particlesRef = useRef<THREE.Group>(null);
-  const [particles, setParticles] = useState<Array<{
-    id: number;
-    from: [number, number];
-    to: [number, number];
-    progress: number;
-    speed: number;
-    size: number;
-    color: string;
-  }>>([]);
+// Data flow particles
+function DataFlowParticles({ latencyData, exchanges }: { latencyData: LatencyData[], exchanges: ExchangeServer[] }) {
+  const [particles, setParticles] = useState<any[]>([]);
 
   useEffect(() => {
-    // Create data flow particles for active connections
-    const newParticles = latencyData
-      .filter(data => data.latency < 100) // Only show for good connections
-      .slice(0, 15) // Limit number of particles
+    // Create particles for active low-latency connections
+    const activeParticles = latencyData
+      .filter(data => data.latency < 80)
+      .slice(0, 10)
       .map((data, index) => {
         const fromExchange = exchanges.find(e => e.id === data.from);
         const toExchange = exchanges.find(e => e.id === data.to);
@@ -334,45 +286,42 @@ function AnimatedDataFlow({ latencyData, exchanges }: { latencyData: LatencyData
           from: fromExchange.coordinates,
           to: toExchange.coordinates,
           progress: Math.random(),
-          speed: 0.1 + Math.random() * 0.2,
-          size: 0.008 + Math.random() * 0.012,
-          color: getLatencyColor(data.latency)
+          speed: 0.1 + Math.random() * 0.1,
+          size: 0.008 + Math.random() * 0.004,
         };
       })
-      .filter(Boolean) as any;
+      .filter(Boolean);
 
-    setParticles(newParticles);
+    setParticles(activeParticles);
   }, [latencyData, exchanges]);
 
   useFrame((state) => {
-    if (particlesRef.current) {
-      setParticles(prev =>
-        prev.map(particle => ({
-          ...particle,
-          progress: (particle.progress + particle.speed * 0.02) % 1
-        }))
-      );
-    }
+    setParticles(prev => 
+      prev.map(particle => ({
+        ...particle,
+        progress: (particle.progress + particle.speed * 0.01) % 1
+      }))
+    );
   });
 
   return (
-    <group ref={particlesRef}>
+    <group>
       {particles.map((particle) => {
         const fromVec = latLonToVector3(particle.from[1], particle.from[0], 1.03);
         const toVec = latLonToVector3(particle.to[1], particle.to[0], 1.03);
+        
+        const midPoint = new THREE.Vector3()
+          .addVectors(fromVec, toVec)
+          .normalize()
+          .multiplyScalar(1.2);
 
-        const curve = new THREE.QuadraticBezierCurve3(
-          fromVec,
-          new THREE.Vector3(0, 0, 0).add(fromVec).add(toVec).multiplyScalar(0.5).normalize().multiplyScalar(1.6),
-          toVec
-        );
-
+        const curve = new THREE.QuadraticBezierCurve3(fromVec, midPoint, toVec);
         const position = curve.getPoint(particle.progress);
 
         return (
           <mesh key={particle.id} position={position}>
-            <sphereGeometry args={[particle.size, 8, 8]} />
-            <meshBasicMaterial color={particle.color} transparent opacity={0.8} />
+            <sphereGeometry args={[particle.size, 6, 6]} />
+            <meshBasicMaterial color="#60a5fa" transparent opacity={0.8} />
           </mesh>
         );
       })}
@@ -380,48 +329,61 @@ function AnimatedDataFlow({ latencyData, exchanges }: { latencyData: LatencyData
   );
 }
 
-function EnhancedWorldMapScene({
-  exchanges,
-  latencyData,
-  selectedPair,
-  showHeatmap,
-  showTopology
-}: EnhancedWorldMap3DProps) {
-  const { camera } = useThree();
+// Main scene component
+function EnhancedWorldMapScene(props: EnhancedWorldMap3DProps) {
+  const { camera, scene } = useThree();
+  const { exchanges, latencyData, selectedPair, showTopology } = props;
 
   useEffect(() => {
-    // Set initial camera position
-    camera.position.set(0, 0, 2.5);
-  }, [camera]);
+    // Set better initial camera position
+    camera.position.set(2, 1, 2);
+    camera.lookAt(0, 0, 0);
+    
+    // Add some fog for depth
+    scene.fog = new THREE.Fog(0x111827, 2, 5);
+  }, [camera, scene]);
+
+  // Filter valid exchanges
+  const validExchanges = useMemo(() => {
+    return exchanges.filter(exchange => {
+      const [lon, lat] = exchange.coordinates;
+      return !isNaN(lat) && !isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    });
+  }, [exchanges]);
+
+  // Get connections for topology
+  const connections = useMemo(() => {
+    if (!showTopology) return [];
+    
+    return latencyData.slice(0, 15).map(data => {
+      const fromExchange = validExchanges.find(e => e.id === data.from);
+      const toExchange = validExchanges.find(e => e.id === data.to);
+      
+      if (fromExchange && toExchange) {
+        return {
+          from: fromExchange.coordinates,
+          to: toExchange.coordinates,
+          latency: data.latency,
+          isSelected: selectedPair?.from === data.from && selectedPair?.to === data.to
+        };
+      }
+      return null;
+    }).filter(Boolean);
+  }, [latencyData, validExchanges, selectedPair, showTopology]);
 
   return (
     <>
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[10, 10, 5]} intensity={0.8} />
-      <pointLight position={[-5, -5, -5]} intensity={0.3} />
-
-      {/* Earth Globe */}
+      {/* Lighting */}
+      <ambientLight intensity={0.7} />
+      <directionalLight position={[5, 5, 5]} intensity={0.9} castShadow />
+      <pointLight position={[-3, -3, -3]} intensity={0.4} color="#1e40af" />
+      
+      {/* Earth and Grid */}
       <Earth />
-
-      {/* Heatmap Overlay */}
-      {showHeatmap && (
-        <HeatmapOverlay latencyData={latencyData} exchanges={exchanges} />
-      )}
-
-      {/* Network Topology */}
-      {showTopology && (
-        <NetworkTopology
-          exchanges={exchanges}
-          latencyData={latencyData}
-          selectedPair={selectedPair}
-        />
-      )}
-
-      {/* Animated Data Flow */}
-      <AnimatedDataFlow latencyData={latencyData} exchanges={exchanges} />
+      <GridLines />
 
       {/* Exchange Markers */}
-      {exchanges.map((exchange) => (
+      {validExchanges.map((exchange) => (
         <ExchangeMarker
           key={exchange.id}
           exchange={exchange}
@@ -431,52 +393,65 @@ function EnhancedWorldMapScene({
         />
       ))}
 
-      {/* Direct latency connections */}
-      {latencyData.map((data, index) => {
-        const fromExchange = exchanges.find(e => e.id === data.from);
-        const toExchange = exchanges.find(e => e.id === data.to);
+      {/* Latency Connections */}
+      {connections.map((connection, index) => (
+        <LatencyConnection
+          key={index}
+          from={connection.from}
+          to={connection.to}
+          latency={connection.latency}
+          isSelected={connection.isSelected}
+        />
+      ))}
 
-        if (fromExchange && toExchange) {
-          return (
-            <LatencyConnection
-              key={`direct-${index}`}
-              from={fromExchange.coordinates}
-              to={toExchange.coordinates}
-              latency={data.latency}
-              isSelected={
-                selectedPair?.from === data.from && selectedPair?.to === data.to ||
-                selectedPair?.from === data.to && selectedPair?.to === data.from
-              }
-            />
-          );
-        }
-        return null;
-      })}
+      {/* Data Flow Particles */}
+      <DataFlowParticles latencyData={latencyData} exchanges={validExchanges} />
 
+      {/* Controls */}
       <OrbitControls
         enablePan={true}
         enableZoom={true}
         enableRotate={true}
-        minDistance={1.2}
-        maxDistance={8}
-        dampingFactor={0.1}
+        minDistance={1.3}
+        maxDistance={6}
+        dampingFactor={0.05}
         rotateSpeed={0.5}
+        zoomSpeed={0.8}
       />
     </>
   );
 }
 
 export default function EnhancedWorldMap3D(props: EnhancedWorldMap3DProps) {
+  const [hasMounted, setHasMounted] = useState(false);
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
+
+  if (!hasMounted) {
+    return (
+      <div className="w-full h-full bg-gradient-to-br from-gray-900 to-blue-900 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+          <div className="text-white text-lg font-semibold">Loading 3D World Map</div>
+          <div className="text-gray-400 text-sm">Initializing globe visualization...</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full h-full">
+    <div className="w-full h-full bg-gradient-to-br from-gray-900 to-blue-900">
       <Canvas
-        camera={{ position: [0, 0, 2.5], fov: 60 }}
+        camera={{ position: [2, 1, 2], fov: 60 }}
         gl={{
           antialias: true,
-          alpha: true,
+          alpha: false,
           powerPreference: "high-performance"
         }}
-        performance={{ min: 0.5 }}
+        shadows
+        dpr={[1, 2]} // Better pixel ratio handling
       >
         <EnhancedWorldMapScene {...props} />
       </Canvas>

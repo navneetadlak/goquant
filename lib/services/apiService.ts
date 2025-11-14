@@ -31,38 +31,39 @@ export class ApiService {
   // Use our API route to avoid CORS issues
   async fetchExchangeData(): Promise<ExchangeServer[]> {
     try {
-      safeConsole.log('Fetching exchange data from API route...');
+      console.log('Fetching exchange data from API route...');
       const response = await fetch('/api/exchanges', {
-        // Add cache busting to avoid stale data
         headers: {
           'Cache-Control': 'no-cache',
           'Pragma': 'no-cache'
-        }
+        },
+        // Add timeout for the fetch itself
+        signal: AbortSignal.timeout(10000)
       });
-      
+
       if (!response.ok) {
         throw new Error(`API route failed: ${response.status}`);
       }
-      
-      const exchanges = await response.json();
-      safeConsole.log(`Successfully processed ${exchanges.length} exchanges`);
 
-      // Map to our ExchangeServer format
+      const exchanges = await response.json();
+      console.log(`Successfully processed ${exchanges.length} exchanges`);
+
+      // Enhanced mapping with better cloud provider assignment
       return exchanges.map((exchange: any) => ({
         id: exchange.id,
         name: exchange.name,
         location: this.getExchangeLocation(exchange),
         coordinates: this.getExchangeCoordinates(exchange),
-        cloudProvider: this.getRandomCloudProvider(),
+        cloudProvider: exchange.cloud_provider || this.getRandomCloudProvider(),
         region: this.getRegionFromCountry(exchange.country),
         status: 'online',
-        trustScore: exchange.trust_score,
-        volume24h: exchange.trade_volume_24h_btc,
-        yearEstablished: exchange.year_established,
-        url: exchange.url
+        trustScore: exchange.trust_score || 8,
+        volume24h: exchange.trade_volume_24h_btc || 1000000,
+        yearEstablished: exchange.year_established || 2017,
+        url: exchange.url || `https://${exchange.id}.com`
       }));
     } catch (error) {
-      safeConsole.warn('Exchange API failed, using fallback data:', error);
+      console.warn('Exchange API failed, using fallback data:', error);
       return this.generateMockExchangeData();
     }
   }
@@ -70,13 +71,14 @@ export class ApiService {
   // Use our latency API route to avoid CORS issues
   async fetchLatencyData(targets: string[]): Promise<LatencyData[]> {
     try {
-      safeConsole.log(`Testing latency for ${targets.length} targets...`);
+      console.log(`Testing latency for ${targets.length} targets...`);
       const response = await fetch('/api/latency', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ targets: targets.slice(0, 8) }) // Limit to 8 targets for performance
+        body: JSON.stringify({ targets: targets.slice(0, 6) }), // Further reduced for stability
+        signal: AbortSignal.timeout(15000) // 15 second timeout
       });
 
       if (!response.ok) {
@@ -84,17 +86,17 @@ export class ApiService {
       }
 
       const results = await response.json();
-      
-      // Log statistics about the results
+
+      // Enhanced logging
       const successCount = results.filter((r: any) => r.status === 'success').length;
       const simulatedCount = results.filter((r: any) => r.status === 'simulated').length;
       const failedCount = results.filter((r: any) => r.status === 'failed').length;
-      
-      safeConsole.log(`Latency results: ${successCount} success, ${simulatedCount} simulated, ${failedCount} failed`);
-      
+
+      console.log(`Latency results: ${successCount} success, ${simulatedCount} simulated, ${failedCount} failed`);
+
       return results;
     } catch (error) {
-      safeConsole.warn('Latency API failed, using simulated data:', error);
+      console.warn('Latency API failed, using simulated data:', error);
       return this.generateSimulatedLatencyData(targets);
     }
   }
@@ -110,7 +112,7 @@ export class ApiService {
     const connect = () => {
       try {
         safeConsole.log('Initializing real-time latency simulation...');
-        
+
         // Simulate WebSocket behavior with interval
         const mockWebSocket = {
           close: () => {
@@ -137,7 +139,7 @@ export class ApiService {
             const exchanges = ['binance', 'coinbase', 'kraken', 'okx', 'bybit', 'bitfinex'];
             const from = exchanges[Math.floor(Math.random() * exchanges.length)];
             let to = exchanges[Math.floor(Math.random() * exchanges.length)];
-            
+
             // Ensure from and to are different
             while (to === from) {
               to = exchanges[Math.floor(Math.random() * exchanges.length)];
@@ -161,12 +163,12 @@ export class ApiService {
             const pairKey = `${from}-${to}`;
             const reversePairKey = `${to}-${from}`;
             const baseLatency = baseLatencies[pairKey] || baseLatencies[reversePairKey] || baseLatencies['default'];
-            
+
             // Add some variation
             const variation = (Math.random() - 0.5) * 30;
             // Simulate occasional spikes (10% chance)
             const spike = Math.random() > 0.9 ? Math.random() * 200 : 0;
-            
+
             const latency = Math.round(Math.max(10, baseLatency + variation + spike));
 
             const mockData = {
@@ -178,7 +180,7 @@ export class ApiService {
               packetLoss: Math.random() * 2,
               method: 'simulated_realtime'
             };
-            
+
             onMessage(mockData);
           }
         }, 4000 + Math.random() * 3000); // Random interval between 4-7 seconds
@@ -210,9 +212,9 @@ export class ApiService {
     if (this.reconnectAttempts < this.maxReconnectAttempts) {
       this.reconnectAttempts++;
       const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
-      
+
       safeConsole.log(`Reconnecting in ${delay}ms... (attempt ${this.reconnectAttempts})`);
-      
+
       setTimeout(() => {
         if (!this.isManualClose) {
           connect();
@@ -317,19 +319,19 @@ export class ApiService {
     let timeInterval = 24 * 60 * 60 * 1000 / points;
 
     switch (timeframe) {
-      case '1h': 
+      case '1h':
         points = 60;
         timeInterval = 60 * 1000;
         break;
-      case '24h': 
+      case '24h':
         points = 96;
         timeInterval = 15 * 60 * 1000;
         break;
-      case '7d': 
+      case '7d':
         points = 168;
         timeInterval = 60 * 60 * 1000;
         break;
-      case '30d': 
+      case '30d':
         points = 720;
         timeInterval = 60 * 60 * 1000;
         break;
@@ -354,14 +356,14 @@ export class ApiService {
 
     for (let i = points; i >= 0; i--) {
       const timestamp = now - (i * timeInterval);
-      
+
       const hour = new Date(timestamp).getHours();
       const timeOfDayFactor = 0.8 + (Math.sin(hour * Math.PI / 12) * 0.4);
-      
+
       const spike = Math.random() > 0.95 ? Math.random() * 150 : 0;
       const trend = Math.sin(i * 0.1) * 10;
       const noise = (Math.random() - 0.5) * 20;
-      
+
       const latency = Math.round(
         (baseLatency * timeOfDayFactor) + trend + spike + noise
       );

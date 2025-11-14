@@ -1,7 +1,7 @@
-// app/page.tsx
+// app/page.tsx - OPTIMIZED
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import EnhancedWorldMap3D from './components/EnhancedWorldMap3D';
 import EnhancedControlPanel from './components/EnhancedControlPanel';
 import LatencyChart from './components/LatencyChart';
@@ -9,7 +9,6 @@ import Legend from './components/Legend';
 import PerformanceMetrics from './components/PerformanceMetrics';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useLatencyData } from '../lib/hooks/useLatencyData';
-import { ExchangeServer } from '../types';
 
 export default function Home() {
   const {
@@ -33,14 +32,13 @@ export default function Home() {
   });
   const [selectedProviders, setSelectedProviders] = useState<string[]>(['aws', 'gcp', 'azure']);
 
-  // Filter exchanges based on selected cloud providers
+  // Memoized filtered data
   const filteredExchanges = useMemo(() => {
     return exchanges.filter(exchange => 
       selectedProviders.includes(exchange.cloudProvider)
     );
   }, [exchanges, selectedProviders]);
 
-  // Filter latency data based on filtered exchanges
   const filteredLatencyData = useMemo(() => {
     return latencyData.filter(data => 
       filteredExchanges.some(ex => ex.id === data.from) &&
@@ -48,24 +46,48 @@ export default function Home() {
     );
   }, [latencyData, filteredExchanges]);
 
-  useEffect(() => {
-    if (selectedPair) {
-      fetchHistorical(selectedPair.from, selectedPair.to, timeframe);
-    }
-  }, [selectedPair, timeframe, fetchHistorical]);
+  // Debounced historical data fetch
+    const historicalFetchRef = useRef<NodeJS.Timeout | null>(null);
+    useEffect(() => {
+      if (selectedPair) {
+        if (historicalFetchRef.current) {
+          clearTimeout(historicalFetchRef.current);
+        }
+        
+        historicalFetchRef.current = setTimeout(() => {
+          fetchHistorical(selectedPair.from, selectedPair.to, timeframe);
+        }, 500); // Debounce by 500ms
+      }
+  
+      return () => {
+        if (historicalFetchRef.current) {
+          clearTimeout(historicalFetchRef.current);
+        }
+      };
+    }, [selectedPair, timeframe, fetchHistorical]);
 
-  const handleVisualizationToggle = (viz: string, enabled: boolean) => {
+  // Memoized event handlers
+  const handleVisualizationToggle = useCallback((viz: string, enabled: boolean) => {
     setVisualizations(prev => ({ ...prev, [viz]: enabled }));
-  };
+  }, []);
 
-  const handleProviderFilterChange = (providers: string[]) => {
+  const handleProviderFilterChange = useCallback((providers: string[]) => {
     setSelectedProviders(providers);
-  };
+  }, []);
 
-  const handleRetry = () => {
+  const handleRetry = useCallback(() => {
+    console.log('Manual retry triggered');
     refetchExchanges();
     refetchLatency();
-  };
+  }, [refetchExchanges, refetchLatency]);
+
+  const handlePairSelection = useCallback((pair: { from: string; to: string } | null) => {
+    setSelectedPair(pair);
+  }, []);
+
+  const handleTimeframeChange = useCallback((newTimeframe: string) => {
+    setTimeframe(newTimeframe);
+  }, []);
 
   if (isLoading) {
     return (
@@ -115,8 +137,8 @@ export default function Home() {
             <EnhancedControlPanel
               exchanges={filteredExchanges}
               regions={[]}
-              onSelectionChange={setSelectedPair}
-              onTimeframeChange={setTimeframe}
+              onSelectionChange={handlePairSelection}
+              onTimeframeChange={handleTimeframeChange}
               onVisualizationToggle={handleVisualizationToggle}
               onProviderFilterChange={handleProviderFilterChange}
             />
