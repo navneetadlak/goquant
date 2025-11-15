@@ -1,4 +1,3 @@
-// app/components/DebugWorldMap.tsx - CREATE THIS FIRST
 'use client';
 
 import { Canvas } from '@react-three/fiber';

@@ -1,4 +1,3 @@
-// app/components/PerformanceMetrics.tsx - Updated props
 interface PerformanceMetricsProps {
   latencyData: LatencyData[];
   exchanges: ExchangeServer[];

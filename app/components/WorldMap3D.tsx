@@ -1,4 +1,3 @@
-// app/components/WorldMap3D.tsx
 'use client';
 
 import { useRef, useEffect, useState } from 'react';
