@@ -1,4 +1,4 @@
-// app/components/EnhancedWorldMap3D.tsx - COMPLETELY REVISED
+// app/components/EnhancedWorldMap3D.tsx - COMPLETE ENHANCED VERSION
 'use client';
 
 import { useRef, useEffect, useState, useMemo } from 'react';
@@ -16,7 +16,7 @@ interface EnhancedWorldMap3DProps {
   showTopology: boolean;
 }
 
-// Correct coordinate conversion for globe
+// Enhanced coordinate conversion
 function latLonToVector3(lat: number, lon: number, radius: number): THREE.Vector3 {
   const phi = (90 - lat) * (Math.PI / 180);
   const theta = (lon + 180) * (Math.PI / 180);
@@ -28,33 +28,52 @@ function latLonToVector3(lat: number, lon: number, radius: number): THREE.Vector
   return new THREE.Vector3(x, y, z);
 }
 
-// Earth with better texture and appearance
+// Enhanced Earth with multiple layers
 function Earth() {
   const meshRef = useRef<THREE.Mesh>(null);
   
-  // Create a more detailed earth material
+  useFrame((state) => {
+    if (meshRef.current) {
+      // Very slow rotation for natural effect
+      meshRef.current.rotation.y = state.clock.elapsedTime * 0.05;
+    }
+  });
+
   return (
-    <Sphere ref={meshRef} args={[1, 64, 64]}>
-      <meshPhongMaterial
-        color="#1e3a8a"
-        transparent
-        opacity={0.95}
-        specular={0x444444}
-        shininess={10}
-        emissive="#0f172a"
-        emissiveIntensity={0.1}
-      />
-    </Sphere>
+    <group>
+      {/* Base Earth */}
+      <Sphere ref={meshRef} args={[1, 64, 64]}>
+        <meshPhongMaterial
+          color="#1e3a8a"
+          transparent
+          opacity={0.95}
+          specular={0x444444}
+          shininess={15}
+          emissive="#0f172a"
+          emissiveIntensity={0.2}
+        />
+      </Sphere>
+      
+      {/* Atmosphere glow */}
+      <Sphere args={[1.02, 48, 48]}>
+        <meshBasicMaterial
+          color="#3b82f6"
+          transparent
+          opacity={0.1}
+          side={THREE.BackSide}
+        />
+      </Sphere>
+    </group>
   );
 }
 
-// Grid lines for better orientation
-function GridLines() {
+// Enhanced grid system
+function GridSystem() {
   return (
     <group>
       {/* Longitude lines */}
-      {Array.from({ length: 12 }).map((_, i) => {
-        const theta = (i / 12) * Math.PI * 2;
+      {Array.from({ length: 24 }).map((_, i) => {
+        const theta = (i / 24) * Math.PI * 2;
         const points = [];
         for (let j = 0; j <= 32; j++) {
           const phi = (j / 32) * Math.PI;
@@ -64,7 +83,7 @@ function GridLines() {
           points.push(new THREE.Vector3(x, y, z));
         }
         return (
-          <line key={`long-${i}`}>
+          <line key={`longitude-${i}`}>
             <bufferGeometry>
               <bufferAttribute
                 attach="attributes-position"
@@ -73,13 +92,13 @@ function GridLines() {
                 itemSize={3}
               />
             </bufferGeometry>
-            <lineBasicMaterial color="#334155" transparent opacity={0.3} />
+            <lineBasicMaterial color="#475569" transparent opacity={0.4} linewidth={1} />
           </line>
         );
       })}
       
       {/* Latitude lines */}
-      {[-60, -30, 0, 30, 60].map((lat, i) => {
+      {[-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75].map((lat, i) => {
         const points = [];
         for (let j = 0; j <= 64; j++) {
           const lon = (j / 64) * Math.PI * 2;
@@ -87,7 +106,7 @@ function GridLines() {
           points.push(position);
         }
         return (
-          <line key={`lat-${i}`}>
+          <line key={`latitude-${i}`}>
             <bufferGeometry>
               <bufferAttribute
                 attach="attributes-position"
@@ -96,7 +115,7 @@ function GridLines() {
                 itemSize={3}
               />
             </bufferGeometry>
-            <lineBasicMaterial color="#334155" transparent opacity={0.3} />
+            <lineBasicMaterial color="#475569" transparent opacity={0.4} linewidth={1} />
           </line>
         );
       })}
@@ -104,13 +123,13 @@ function GridLines() {
   );
 }
 
-// Enhanced exchange marker with better visuals
+// Enhanced exchange marker with animations
 function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; isSelected: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
+  const glowRef = useRef<THREE.Mesh>(null);
   const groupRef = useRef<THREE.Group>(null);
 
-  const lat = exchange.coordinates[1];
-  const lon = exchange.coordinates[0];
+  const [lon, lat] = exchange.coordinates;
   const position = latLonToVector3(lat, lon, 1.02);
 
   const getColor = (provider: string) => {
@@ -132,23 +151,28 @@ function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; is
   };
 
   useFrame((state) => {
-    if (meshRef.current) {
-      // Gentle floating animation
-      meshRef.current.position.y = position.y + Math.sin(state.clock.elapsedTime * 2) * 0.01;
-      
+    if (meshRef.current && glowRef.current) {
+      // Floating animation
+      const floatY = Math.sin(state.clock.elapsedTime * 2 + exchange.id.length) * 0.01;
+      meshRef.current.position.y = position.y + floatY;
+      glowRef.current.position.y = position.y + floatY;
+
+      // Pulsing animation for selected markers
       if (isSelected) {
-        // Enhanced pulsing for selected markers
-        const scale = 1.5 + Math.sin(state.clock.elapsedTime * 5) * 0.3;
-        meshRef.current.scale.set(scale, scale, scale);
+        const pulse = 1.5 + Math.sin(state.clock.elapsedTime * 6) * 0.5;
+        meshRef.current.scale.set(pulse, pulse, pulse);
+        glowRef.current.scale.set(pulse * 1.5, pulse * 1.5, pulse * 1.5);
       } else {
-        meshRef.current.scale.set(1, 1, 1);
+        const gentlePulse = 1 + Math.sin(state.clock.elapsedTime * 2 + exchange.id.length) * 0.1;
+        meshRef.current.scale.set(gentlePulse, gentlePulse, gentlePulse);
+        glowRef.current.scale.set(gentlePulse * 1.3, gentlePulse * 1.3, gentlePulse * 1.3);
       }
     }
   });
 
   return (
     <group ref={groupRef} position={[position.x, position.y, position.z]}>
-      {/* Connection line to surface */}
+      {/* Connection line to Earth surface */}
       <line>
         <bufferGeometry>
           <bufferAttribute
@@ -156,23 +180,22 @@ function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; is
             count={2}
             array={new Float32Array([
               0, 0, 0,
-              0, -position.y * 0.3, 0
+              0, -position.y * 0.2, 0
             ])}
             itemSize={3}
           />
         </bufferGeometry>
-        <lineBasicMaterial color={getColor(exchange.cloudProvider)} transparent opacity={0.5} />
+        <lineBasicMaterial 
+          color={getColor(exchange.cloudProvider)} 
+          transparent 
+          opacity={0.6}
+          linewidth={2}
+        />
       </line>
 
-      {/* Main marker */}
-      <mesh ref={meshRef}>
-        <sphereGeometry args={[0.025, 16, 16]} />
-        <meshBasicMaterial color={getColor(exchange.cloudProvider)} />
-      </mesh>
-
       {/* Glow effect */}
-      <mesh>
-        <sphereGeometry args={[0.035, 8, 8]} />
+      <mesh ref={glowRef}>
+        <sphereGeometry args={[0.04, 12, 12]} />
         <meshBasicMaterial 
           color={getGlowColor(exchange.cloudProvider)} 
           transparent 
@@ -180,23 +203,31 @@ function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; is
         />
       </mesh>
 
-      {/* Label */}
-      <Text
-        position={[0.08, 0.02, 0]}
-        fontSize={0.03}
-        color="white"
-        anchorX="left"
-        anchorY="middle"
-        font="/inter-regular.woff"
-        // Fallback if font doesn't load
-      >
-        {exchange.name}
-      </Text>
+      {/* Main marker */}
+      <mesh ref={meshRef}>
+        <sphereGeometry args={[0.02, 16, 16]} />
+        <meshBasicMaterial color={getColor(exchange.cloudProvider)} />
+      </mesh>
+
+      {/* Label - only show on hover/select for performance */}
+      {isSelected && (
+        <Text
+          position={[0.06, 0.04, 0]}
+          fontSize={0.025}
+          color="white"
+          anchorX="left"
+          anchorY="middle"
+          font="/inter-regular.woff"
+          // Fallback font
+        >
+          {exchange.name}
+        </Text>
+      )}
     </group>
   );
 }
 
-// Enhanced latency connection with curved lines
+// Enhanced latency connection with curvature
 function LatencyConnection({
   from,
   to,
@@ -213,14 +244,14 @@ function LatencyConnection({
   const fromVec = latLonToVector3(from[1], from[0], 1.03);
   const toVec = latLonToVector3(to[1], to[0], 1.03);
 
-  // Create curved arc
+  // Create beautiful arc
   const midPoint = new THREE.Vector3()
     .addVectors(fromVec, toVec)
     .normalize()
-    .multiplyScalar(1.2);
+    .multiplyScalar(1.3); // Curvature height
 
   const curve = new THREE.QuadraticBezierCurve3(fromVec, midPoint, toVec);
-  const points = curve.getPoints(20);
+  const points = curve.getPoints(32);
 
   const getColor = (latency: number) => {
     if (latency < 50) return '#10b981'; // green
@@ -229,19 +260,19 @@ function LatencyConnection({
   };
 
   const getWidth = (isSelected: boolean, latency: number) => {
-    if (isSelected) return 3;
-    return Math.max(1, Math.min(3, latency / 50));
+    if (isSelected) return 4;
+    return Math.max(1, Math.min(3, 1 + latency / 100));
   };
 
   useFrame((state) => {
     if (lineRef.current) {
       const material = lineRef.current.material as THREE.LineBasicMaterial;
       
-      // Pulsing animation
+      // Animated pulsing
       if (isSelected) {
-        material.opacity = 0.8 + Math.sin(state.clock.elapsedTime * 4) * 0.3;
+        material.opacity = 0.9 + Math.sin(state.clock.elapsedTime * 5) * 0.3;
       } else {
-        material.opacity = 0.4 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
+        material.opacity = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
       }
     }
   });
@@ -260,21 +291,21 @@ function LatencyConnection({
         color={isSelected ? '#8b5cf6' : getColor(latency)}
         linewidth={getWidth(isSelected, latency)}
         transparent
-        opacity={0.6}
+        opacity={0.7}
       />
     </line>
   );
 }
 
-// Data flow particles
+// Data flow particles for active connections
 function DataFlowParticles({ latencyData, exchanges }: { latencyData: LatencyData[], exchanges: ExchangeServer[] }) {
   const [particles, setParticles] = useState<any[]>([]);
 
   useEffect(() => {
-    // Create particles for active low-latency connections
+    // Create particles for low-latency connections
     const activeParticles = latencyData
-      .filter(data => data.latency < 80)
-      .slice(0, 10)
+      .filter(data => data.latency < 100)
+      .slice(0, 8) // Limit for performance
       .map((data, index) => {
         const fromExchange = exchanges.find(e => e.id === data.from);
         const toExchange = exchanges.find(e => e.id === data.to);
@@ -286,8 +317,9 @@ function DataFlowParticles({ latencyData, exchanges }: { latencyData: LatencyDat
           from: fromExchange.coordinates,
           to: toExchange.coordinates,
           progress: Math.random(),
-          speed: 0.1 + Math.random() * 0.1,
-          size: 0.008 + Math.random() * 0.004,
+          speed: 0.08 + Math.random() * 0.08,
+          size: 0.006 + Math.random() * 0.004,
+          color: data.latency < 50 ? '#10b981' : data.latency < 100 ? '#f59e0b' : '#ef4444'
         };
       })
       .filter(Boolean);
@@ -299,7 +331,7 @@ function DataFlowParticles({ latencyData, exchanges }: { latencyData: LatencyDat
     setParticles(prev => 
       prev.map(particle => ({
         ...particle,
-        progress: (particle.progress + particle.speed * 0.01) % 1
+        progress: (particle.progress + particle.speed * 0.02) % 1
       }))
     );
   });
@@ -313,15 +345,15 @@ function DataFlowParticles({ latencyData, exchanges }: { latencyData: LatencyDat
         const midPoint = new THREE.Vector3()
           .addVectors(fromVec, toVec)
           .normalize()
-          .multiplyScalar(1.2);
+          .multiplyScalar(1.3);
 
         const curve = new THREE.QuadraticBezierCurve3(fromVec, midPoint, toVec);
         const position = curve.getPoint(particle.progress);
 
         return (
           <mesh key={particle.id} position={position}>
-            <sphereGeometry args={[particle.size, 6, 6]} />
-            <meshBasicMaterial color="#60a5fa" transparent opacity={0.8} />
+            <sphereGeometry args={[particle.size, 8, 8]} />
+            <meshBasicMaterial color={particle.color} transparent opacity={0.9} />
           </mesh>
         );
       })}
@@ -335,12 +367,12 @@ function EnhancedWorldMapScene(props: EnhancedWorldMap3DProps) {
   const { exchanges, latencyData, selectedPair, showTopology } = props;
 
   useEffect(() => {
-    // Set better initial camera position
-    camera.position.set(2, 1, 2);
+    // Enhanced camera setup
+    camera.position.set(2.5, 1.5, 2.5);
     camera.lookAt(0, 0, 0);
     
-    // Add some fog for depth
-    scene.fog = new THREE.Fog(0x111827, 2, 5);
+    // Add atmospheric fog
+    scene.fog = new THREE.Fog(0x111827, 2, 8);
   }, [camera, scene]);
 
   // Filter valid exchanges
@@ -351,11 +383,11 @@ function EnhancedWorldMapScene(props: EnhancedWorldMap3DProps) {
     });
   }, [exchanges]);
 
-  // Get connections for topology
+  // Get active connections
   const connections = useMemo(() => {
     if (!showTopology) return [];
     
-    return latencyData.slice(0, 15).map(data => {
+    return latencyData.slice(0, 20).map(data => {
       const fromExchange = validExchanges.find(e => e.id === data.from);
       const toExchange = validExchanges.find(e => e.id === data.to);
       
@@ -373,14 +405,15 @@ function EnhancedWorldMapScene(props: EnhancedWorldMap3DProps) {
 
   return (
     <>
-      {/* Lighting */}
-      <ambientLight intensity={0.7} />
-      <directionalLight position={[5, 5, 5]} intensity={0.9} castShadow />
-      <pointLight position={[-3, -3, -3]} intensity={0.4} color="#1e40af" />
+      {/* Enhanced Lighting */}
+      <ambientLight intensity={0.8} color="#3b82f6" />
+      <directionalLight position={[10, 10, 5]} intensity={1.2} castShadow color="#ffffff" />
+      <pointLight position={[-5, -5, -5]} intensity={0.5} color="#1e40af" />
+      <pointLight position={[5, -5, 5]} intensity={0.3} color="#8b5cf6" />
       
       {/* Earth and Grid */}
       <Earth />
-      <GridLines />
+      <GridSystem />
 
       {/* Exchange Markers */}
       {validExchanges.map((exchange) => (
@@ -407,16 +440,18 @@ function EnhancedWorldMapScene(props: EnhancedWorldMap3DProps) {
       {/* Data Flow Particles */}
       <DataFlowParticles latencyData={latencyData} exchanges={validExchanges} />
 
-      {/* Controls */}
+      {/* Enhanced Controls */}
       <OrbitControls
         enablePan={true}
         enableZoom={true}
         enableRotate={true}
-        minDistance={1.3}
-        maxDistance={6}
+        minDistance={1.5}
+        maxDistance={10}
         dampingFactor={0.05}
-        rotateSpeed={0.5}
-        zoomSpeed={0.8}
+        rotateSpeed={0.8}
+        zoomSpeed={1.2}
+        panSpeed={0.8}
+        target={[0, 0, 0]}
       />
     </>
   );
@@ -431,30 +466,41 @@ export default function EnhancedWorldMap3D(props: EnhancedWorldMap3DProps) {
 
   if (!hasMounted) {
     return (
-      <div className="w-full h-full bg-gradient-to-br from-gray-900 to-blue-900 flex items-center justify-center">
+      <div className="w-full h-full bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900 flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <div className="text-white text-lg font-semibold">Loading 3D World Map</div>
-          <div className="text-gray-400 text-sm">Initializing globe visualization...</div>
+          <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-400 mx-auto mb-4"></div>
+          <div className="text-white text-xl font-semibold mb-2">Initializing 3D Globe</div>
+          <div className="text-blue-300 text-sm">Loading exchange infrastructure visualization...</div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="w-full h-full bg-gradient-to-br from-gray-900 to-blue-900">
+    <div className="w-full h-full bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900 relative">
       <Canvas
-        camera={{ position: [2, 1, 2], fov: 60 }}
+        camera={{ position: [2.5, 1.5, 2.5], fov: 75 }}
         gl={{
           antialias: true,
           alpha: false,
           powerPreference: "high-performance"
         }}
         shadows
-        dpr={[1, 2]} // Better pixel ratio handling
+        dpr={[1, 2]}
+        style={{ 
+          background: 'linear-gradient(135deg, #111827 0%, #1e3a8a 50%, #4c1d95 100%)'
+        }}
       >
         <EnhancedWorldMapScene {...props} />
       </Canvas>
+      
+      {/* Overlay instructions */}
+      <div className="absolute bottom-4 left-4 bg-black/50 backdrop-blur-sm rounded-lg p-3 text-sm">
+        <div className="text-white font-semibold mb-1">Controls</div>
+        <div className="text-gray-300 text-xs">
+          • Drag to rotate • Scroll to zoom • Right-click to pan
+        </div>
+      </div>
     </div>
   );
 }
