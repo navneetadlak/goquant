@@ -123,7 +123,6 @@ function GridSystem() {
   );
 }
 
-// Enhanced exchange marker with animations
 function ExchangeMarker({ exchange, isSelected }: { exchange: ExchangeServer; isSelected: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const glowRef = useRef<THREE.Mesh>(null);
