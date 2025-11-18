@@ -1,7 +1,5 @@
-// app/api/exchanges/route.ts - UPDATED
 import { NextResponse } from 'next/server';
 import { SimpleCache } from '@/lib/cache';
-// Enhanced mock exchange data with cloud provider mapping
 const ENHANCED_MOCK_EXCHANGES = [
   {
     id: 'binance',

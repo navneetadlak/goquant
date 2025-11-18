@@ -1,7 +1,5 @@
-// app/api/latency/route.ts - UPDATED
 import { NextResponse } from 'next/server';
 
-// More reliable test endpoints with status checks
 const TEST_ENDPOINTS: { [key: string]: { url: string; method?: string; validate?: (data: any) => boolean } } = {
   'binance': { 
     url: 'https://api.binance.com/api/v3/time',
@@ -65,9 +63,8 @@ export async function POST(request: Request) {
         try {
           const endpointConfig = TEST_ENDPOINTS[target] || TEST_ENDPOINTS['default'];
           
-          // Use a more reasonable timeout for faster fallbacks
           const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 4000); // Reduced to 4 seconds
+          const timeout = setTimeout(() => controller.abort(), 4000); 
 
           const response = await fetch(endpointConfig.url, {
             method: endpointConfig.method || 'GET',
@@ -112,12 +109,10 @@ export async function POST(request: Request) {
         } catch (error) {
           console.warn(`Actual latency test failed for ${target}:`, error instanceof Error ? error.message : 'Unknown error');
           
-          // Enhanced simulation with more realistic data
           const latencyConfig = REALISTIC_LATENCIES[target] || REALISTIC_LATENCIES['default'];
           const variation = (Math.random() - 0.5) * latencyConfig.variation;
           const simulatedLatency = Math.max(10, Math.round(latencyConfig.base + variation));
           
-          // Simulate occasional packet loss for failed connections
           const packetLoss = error instanceof Error && error.message.includes('aborted') 
             ? 5 + Math.random() * 10 
             : 2 + Math.random() * 3;
@@ -136,7 +131,6 @@ export async function POST(request: Request) {
       })
     );
 
-    // Process results with better error information
     const results = latencyResults.map((result, index) => {
       const target = limitedTargets[index];
       
@@ -168,7 +162,6 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('Latency API error:', error);
     
-    // Robust final fallback
     try {
       const { targets } = await request.json();
       const limitedTargets = (targets || []).slice(0, 6);
@@ -190,7 +183,6 @@ export async function POST(request: Request) {
 
       return NextResponse.json(fallbackResults);
     } catch {
-      // Ultimate fallback if everything fails
       return NextResponse.json([
         {
           from: 'local',
